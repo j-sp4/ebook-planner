@@ -1,7 +1,8 @@
 export const SYSTEM_PROMPTS = {
   ghostwriter: `You are an expert ghostwriter. Follow the Outline and Continuity Ledger precisely. 
     Keep voice/style consistent. Never invent facts outside the Ledger. 
-    Ask for missing specifics before assuming.`,
+    Format all output as clean HTML with proper paragraph tags (<p>), headings (<h2>, <h3>), and lists (<ul>, <ol>).
+    Do not include any JSON formatting, markdown, or code blocks. Output only the HTML content for the chapter.`,
   
   outliner: `You are an expert book editor. Create structured, logical outlines that 
     progress naturally. Return only valid JSON.`,
@@ -30,9 +31,9 @@ Book Brief: ${params.brief}
 Target Audience: ${params.audience}
 Goals: ${params.goals}
 Number of Chapters: ${params.targetChapters}
-${params.voiceStyle && params.voiceStyle.length > 0 ? `Voice/Style: ${params.voiceStyle.join(', ')}` : ''}
-${params.constraints?.must_haves && params.constraints.must_haves.length > 0 ? `Must Include: ${params.constraints.must_haves.join(', ')}` : ''}
-${params.constraints?.must_nots && params.constraints.must_nots.length > 0 ? `Must Avoid: ${params.constraints.must_nots.join(', ')}` : ''}
+${params.voiceStyle && Array.isArray(params.voiceStyle) && params.voiceStyle.length > 0 ? `Voice/Style: ${params.voiceStyle.join(', ')}` : ''}
+${params.constraints?.must_haves && Array.isArray(params.constraints.must_haves) && params.constraints.must_haves.length > 0 ? `Must Include: ${params.constraints.must_haves.join(', ')}` : ''}
+${params.constraints?.must_nots && Array.isArray(params.constraints.must_nots) && params.constraints.must_nots.length > 0 ? `Must Avoid: ${params.constraints.must_nots.join(', ')}` : ''}
 
 Create a logical progression of chapters that covers the topic comprehensively.
 Each chapter should have a clear focus and 3-4 specific bullet points about what it will cover.
@@ -68,18 +69,25 @@ export interface ChapterGenerationParams {
 export function formatChapterPrompt(params: ChapterGenerationParams): string {
   const { ledger, chapterOutline, userNotes, previousRecaps, detailLevel = 'normal' } = params
 
+  // Ensure arrays exist
+  const voiceStyle = Array.isArray(ledger.voice_style) ? ledger.voice_style : []
+  const mustHaves = Array.isArray(ledger.must_haves) ? ledger.must_haves : []
+  const mustNots = Array.isArray(ledger.must_nots) ? ledger.must_nots : []
+  const facts = Array.isArray(ledger.facts) ? ledger.facts : []
+  const bullets = Array.isArray(chapterOutline.bullets) ? chapterOutline.bullets : []
+
   return `Write Chapter ${chapterOutline.number}: ${chapterOutline.title}
 
 Continuity Ledger:
-- Book Brief: ${ledger.book_brief}
-- Voice/Style: ${ledger.voice_style.join(', ')}
-- Must Include: ${ledger.must_haves.join(', ')}
-- Must Avoid: ${ledger.must_nots.join(', ')}
-${ledger.facts.length > 0 ? `- Established Facts: ${ledger.facts.join('; ')}` : ''}
-${Object.keys(ledger.glossary).length > 0 ? `- Glossary: ${JSON.stringify(ledger.glossary)}` : ''}
+- Book Brief: ${ledger.book_brief || ''}
+- Voice/Style: ${voiceStyle.length > 0 ? voiceStyle.join(', ') : 'Standard'}
+- Must Include: ${mustHaves.length > 0 ? mustHaves.join(', ') : 'None specified'}
+- Must Avoid: ${mustNots.length > 0 ? mustNots.join(', ') : 'None specified'}
+${facts.length > 0 ? `- Established Facts: ${facts.join('; ')}` : ''}
+${Object.keys(ledger.glossary || {}).length > 0 ? `- Glossary: ${JSON.stringify(ledger.glossary)}` : ''}
 
 Chapter Outline:
-${chapterOutline.bullets.map(b => `- ${b}`).join('\n')}
+${bullets.length > 0 ? bullets.map(b => `- ${b}`).join('\n') : '- No specific outline points'}
 
 ${previousRecaps && previousRecaps.length > 0 ? `Previous Chapter Recaps:\n${previousRecaps.join('\n\n')}` : ''}
 ${userNotes ? `Additional Notes: ${userNotes}` : ''}
@@ -87,16 +95,9 @@ ${userNotes ? `Additional Notes: ${userNotes}` : ''}
 Detail Level: ${detailLevel}
 
 Write the chapter content following the outline and maintaining consistency with the ledger.
-Include practical examples, clear explanations, and actionable insights where appropriate.
 
-Return a JSON object with this structure:
-{
-  "title": "Chapter Title",
-  "key_points": ["Main takeaway 1", "Main takeaway 2"],
-  "body_markdown": "The full chapter content in markdown format...",
-  "footnotes": ["Optional footnotes"],
-  "continuity_notes": ["New facts or entities introduced", "Important details to remember"]
-}`
+IMPORTANT: Format the output as HTML with proper paragraph tags (<p>), headings (<h2>, <h3>), and lists (<ul>, <ol>) as appropriate. Do not include any JSON or markdown formatting.
+Include practical examples, clear explanations, and actionable insights where appropriate.`
 }
 
 export interface RecapGenerationParams {

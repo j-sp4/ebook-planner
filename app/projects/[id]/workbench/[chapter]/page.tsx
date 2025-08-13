@@ -36,61 +36,116 @@ export default function ChapterWorkbenchPage({ params: paramsPromise }: ChapterW
   const [isSaving, setIsSaving] = useState(false)
   const [hasChanges, setHasChanges] = useState(false)
   const [tokenCount, setTokenCount] = useState(0)
+  const [isLoading, setIsLoading] = useState(true)
 
   const router = useRouter()
   const supabase = createClient()
+  
+  // Validate chapter index
+  const isInvalidChapter = isNaN(chapterIndex) || chapterIndex < 1
 
   useEffect(() => {
-    loadChapterData()
-  }, [chapterIndex])
-
-  const loadChapterData = async () => {
-    try {
-      // Load outline for this chapter
-      const { data: outlineData, error: outlineError } = await supabase
-        .from('outlines')
-        .select('*')
-        .eq('project_id', projectId)
-        .eq('chapter_index', chapterIndex)
-        .single()
-
-      if (outlineError || !outlineData) {
-        toast.error('Chapter outline not found')
-        router.push(`/projects/${projectId}/outline`)
+    const loadChapterData = async () => {
+      if (isInvalidChapter) {
+        setIsLoading(false)
         return
       }
+      
+      try {
+        // First check if user is authenticated
+        const { data: { user } } = await supabase.auth.getUser()
+        if (!user) {
+          toast.error('Please log in to continue')
+          router.push('/login')
+          return
+        }
 
-      setOutline(outlineData)
+        // Load outline for this chapter
+        const { data: outlineData, error: outlineError } = await supabase
+          .from('outlines')
+          .select('*')
+          .eq('project_id', projectId)
+          .eq('chapter_index', chapterIndex)
+          .single()
 
-      // Load existing chapter if any
-      const { data: chapterData } = await supabase
-        .from('chapters')
-        .select('*')
-        .eq('project_id', projectId)
-        .eq('chapter_index', chapterIndex)
-        .order('version', { ascending: false })
-        .limit(1)
-        .single()
+        if (outlineError) {
+          console.error('Outline error:', outlineError)
+          toast.error(`Failed to load outline: ${outlineError.message}`)
+          router.push(`/projects/${projectId}/outline`)
+          return
+        }
 
-      if (chapterData) {
-        setChapter(chapterData)
-        setContent(chapterData.content || '')
+        if (!outlineData) {
+          toast.error('Chapter outline not found. Please create an outline first.')
+          router.push(`/projects/${projectId}/outline`)
+          return
+        }
+
+        setOutline(outlineData)
+
+        // Load existing chapter if any
+        const { data: chapterData, error: chapterError } = await supabase
+          .from('chapters')
+          .select('*')
+          .eq('project_id', projectId)
+          .eq('chapter_index', chapterIndex)
+          .order('version', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+
+        if (chapterError) {
+          console.error('Chapter error:', chapterError)
+        }
+
+        if (chapterData) {
+          setChapter(chapterData)
+          setContent(chapterData.content || '')
+        }
+
+        // Load ledger
+        const { data: ledgerData, error: ledgerError } = await supabase
+          .from('ledgers')
+          .select('*')
+          .eq('project_id', projectId)
+          .single()
+
+        if (ledgerError) {
+          console.error('Ledger error:', ledgerError)
+          toast.error('Failed to load project ledger. Please ensure the project is properly initialized.')
+          return
+        }
+
+        if (!ledgerData || !ledgerData.data) {
+          toast.error('Project ledger not found. Please initialize the project first.')
+          router.push(`/projects/${projectId}`)
+          return
+        }
+
+        // Ensure the ledger data has all required fields
+        const ledgerContent = ledgerData.data as any
+        const completeLedger: LedgerData = {
+          book_brief: ledgerContent?.book_brief || '',
+          voice_style: Array.isArray(ledgerContent?.voice_style) ? ledgerContent.voice_style : [],
+          must_haves: Array.isArray(ledgerContent?.must_haves) ? ledgerContent.must_haves : [],
+          must_nots: Array.isArray(ledgerContent?.must_nots) ? ledgerContent.must_nots : [],
+          outline: Array.isArray(ledgerContent?.outline) ? ledgerContent.outline : [],
+          entities: ledgerContent?.entities || { characters: [], concepts: [] },
+          facts: Array.isArray(ledgerContent?.facts) ? ledgerContent.facts : [],
+          glossary: ledgerContent?.glossary || {},
+          recaps: ledgerContent?.recaps || {}
+        }
+        setLedger(completeLedger)
+      } catch (error) {
+        console.error('Load chapter data error:', error)
+        toast.error('An unexpected error occurred. Please try again.')
+      } finally {
+        setIsLoading(false)
       }
-
-      // Load ledger
-      const { data: ledgerData, error: ledgerError } = await supabase
-        .from('ledgers')
-        .select('*')
-        .eq('project_id', projectId)
-        .single()
-
-      if (ledgerData && !ledgerError) {
-        setLedger(ledgerData.data as LedgerData)
-      }
-    } catch (error) {
-      console.error('Load chapter data error:', error)
     }
-  }
+    
+    loadChapterData()
+  }, [chapterIndex, projectId, isInvalidChapter, router, supabase])
+
 
   const generateChapter = async (params: GenerationParams) => {
     if (!outline || !ledger) return
@@ -125,13 +180,27 @@ export default function ChapterWorkbenchPage({ params: paramsPromise }: ChapterW
           if (done) break
           
           const chunk = decoder.decode(value)
+          console.log('Raw chunk:', chunk)
+          
+          // The AI is streaming raw HTML directly, just accumulate it
           fullContent += chunk
           setContent(fullContent)
+          console.log('Current content length:', fullContent.length)
         }
       }
 
-      setHasChanges(true)
-      toast.success('Chapter generated successfully!')
+      console.log('Final fullContent:', fullContent)
+      console.log('Final fullContent length:', fullContent.length)
+      
+      if (fullContent && fullContent.trim().length > 0) {
+        // Make sure to set the final content
+        setContent(fullContent)
+        setHasChanges(true)
+        toast.success('Chapter generated successfully!')
+      } else {
+        console.error('No content captured from stream')
+        toast.error('No content was generated')
+      }
     } catch (error) {
       console.error('Generate chapter error:', error)
       toast.error(error instanceof Error ? error.message : 'Failed to generate chapter')
@@ -201,7 +270,20 @@ export default function ChapterWorkbenchPage({ params: paramsPromise }: ChapterW
         .single()
 
       if (ledgerData) {
-        setLedger(ledgerData.data as LedgerData)
+        // Ensure the ledger data has all required fields
+        const ledgerContent = ledgerData.data as any
+        const completeLedger: LedgerData = {
+          book_brief: ledgerContent?.book_brief || '',
+          voice_style: Array.isArray(ledgerContent?.voice_style) ? ledgerContent.voice_style : [],
+          must_haves: Array.isArray(ledgerContent?.must_haves) ? ledgerContent.must_haves : [],
+          must_nots: Array.isArray(ledgerContent?.must_nots) ? ledgerContent.must_nots : [],
+          outline: Array.isArray(ledgerContent?.outline) ? ledgerContent.outline : [],
+          entities: ledgerContent?.entities || { characters: [], concepts: [] },
+          facts: Array.isArray(ledgerContent?.facts) ? ledgerContent.facts : [],
+          glossary: ledgerContent?.glossary || {},
+          recaps: ledgerContent?.recaps || {}
+        }
+        setLedger(completeLedger)
       }
     } catch (error) {
       console.error('Generate recap error:', error)
@@ -217,7 +299,20 @@ export default function ChapterWorkbenchPage({ params: paramsPromise }: ChapterW
   const updateLedger = async (updates: Partial<LedgerData>) => {
     if (!ledger) return
 
-    const newLedger = { ...ledger, ...updates }
+    // Ensure the ledger has all required properties before updating
+    const currentLedger: LedgerData = {
+      book_brief: ledger.book_brief || '',
+      voice_style: ledger.voice_style || [],
+      must_haves: ledger.must_haves || [],
+      must_nots: ledger.must_nots || [],
+      outline: ledger.outline || [],
+      entities: ledger.entities || { characters: [], concepts: [] },
+      facts: ledger.facts || [],
+      glossary: ledger.glossary || {},
+      recaps: ledger.recaps || {}
+    }
+
+    const newLedger = { ...currentLedger, ...updates }
     setLedger(newLedger)
 
     try {
@@ -237,10 +332,66 @@ export default function ChapterWorkbenchPage({ params: paramsPromise }: ChapterW
     setTokenCount(Math.ceil(words * 1.3))
   }, [content])
 
+  if (isInvalidChapter) {
+    return (
+      <div className="flex items-center justify-center h-[calc(100vh-8rem)]">
+        <Card className="max-w-md">
+          <CardContent className="p-6 text-center space-y-4">
+            <AlertCircle className="h-12 w-12 text-red-500 mx-auto" />
+            <h3 className="text-lg font-semibold">Invalid Chapter</h3>
+            <p className="text-sm text-gray-600">
+              The chapter number is invalid. Please select a valid chapter.
+            </p>
+            <Button
+              onClick={() => router.push(`/projects/${projectId}/outline`)}
+            >
+              <ArrowLeft className="h-4 w-4 mr-2" />
+              Go to Outline
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-[calc(100vh-8rem)]">
+        <div className="text-center space-y-4">
+          <Loader2 className="h-8 w-8 animate-spin mx-auto" />
+          <p className="text-sm text-gray-500">Loading chapter {chapterIndex}...</p>
+        </div>
+      </div>
+    )
+  }
+
   if (!outline || !ledger) {
     return (
-      <div className="flex items-center justify-center h-96">
-        <Loader2 className="h-8 w-8 animate-spin" />
+      <div className="flex items-center justify-center h-[calc(100vh-8rem)]">
+        <Card className="max-w-md">
+          <CardContent className="p-6 text-center space-y-4">
+            <AlertCircle className="h-12 w-12 text-orange-500 mx-auto" />
+            <h3 className="text-lg font-semibold">Chapter Not Ready</h3>
+            <p className="text-sm text-gray-600">
+              This chapter requires an outline and initialized project ledger.
+            </p>
+            <div className="flex gap-2 justify-center">
+              <Button
+                variant="outline"
+                onClick={() => router.push(`/projects/${projectId}/outline`)}
+              >
+                <FileText className="h-4 w-4 mr-2" />
+                Create Outline
+              </Button>
+              <Button
+                onClick={() => router.push(`/projects/${projectId}`)}
+              >
+                <ArrowLeft className="h-4 w-4 mr-2" />
+                Back to Project
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     )
   }

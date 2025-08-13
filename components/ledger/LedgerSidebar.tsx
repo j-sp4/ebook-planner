@@ -38,20 +38,33 @@ export function LedgerSidebar({
     recaps: false
   })
 
+  // Ensure ledger has all required properties
+  const safeLedger: LedgerData = {
+    book_brief: ledger?.book_brief || '',
+    voice_style: ledger?.voice_style || [],
+    must_haves: ledger?.must_haves || [],
+    must_nots: ledger?.must_nots || [],
+    outline: ledger?.outline || [],
+    entities: ledger?.entities || { characters: [], concepts: [] },
+    facts: ledger?.facts || [],
+    glossary: ledger?.glossary || {},
+    recaps: ledger?.recaps || {}
+  }
+
   const toggleSection = (section: string) => {
     setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }))
   }
 
   const addFact = () => {
     if (newFact.trim() && onUpdate) {
-      onUpdate({ facts: [...ledger.facts, newFact.trim()] })
+      onUpdate({ facts: [...safeLedger.facts, newFact.trim()] })
       setNewFact('')
     }
   }
 
   const updateFact = (index: number, value: string) => {
     if (onUpdate) {
-      const newFacts = [...ledger.facts]
+      const newFacts = [...safeLedger.facts]
       newFacts[index] = value
       onUpdate({ facts: newFacts })
       setEditingFact(null)
@@ -60,7 +73,7 @@ export function LedgerSidebar({
 
   const removeFact = (index: number) => {
     if (onUpdate) {
-      onUpdate({ facts: ledger.facts.filter((_, i) => i !== index) })
+      onUpdate({ facts: safeLedger.facts.filter((_, i) => i !== index) })
     }
   }
 
@@ -92,7 +105,7 @@ export function LedgerSidebar({
               </button>
               {expandedSections.brief && (
                 <p className="text-sm text-gray-600 dark:text-gray-400 pl-6">
-                  {ledger.book_brief}
+                  {safeLedger.book_brief}
                 </p>
               )}
             </div>
@@ -111,9 +124,9 @@ export function LedgerSidebar({
               </button>
               {expandedSections.style && (
                 <div className="pl-6 space-y-2">
-                  {ledger.voice_style.length > 0 ? (
+                  {safeLedger.voice_style.length > 0 ? (
                     <div className="flex flex-wrap gap-1">
-                      {ledger.voice_style.map((style, i) => (
+                      {safeLedger.voice_style.map((style, i) => (
                         <Badge key={i} variant="secondary" className="text-xs">
                           {style}
                         </Badge>
@@ -123,22 +136,22 @@ export function LedgerSidebar({
                     <p className="text-xs text-gray-500">No style preferences set</p>
                   )}
                   
-                  {ledger.must_haves.length > 0 && (
+                  {safeLedger.must_haves.length > 0 && (
                     <div>
                       <p className="text-xs font-medium text-green-700 dark:text-green-400 mb-1">Must Include:</p>
                       <ul className="list-disc list-inside text-xs text-gray-600 dark:text-gray-400 space-y-0.5">
-                        {ledger.must_haves.map((item, i) => (
+                        {safeLedger.must_haves.map((item, i) => (
                           <li key={i}>{item}</li>
                         ))}
                       </ul>
                     </div>
                   )}
                   
-                  {ledger.must_nots.length > 0 && (
+                  {safeLedger.must_nots.length > 0 && (
                     <div>
                       <p className="text-xs font-medium text-red-700 dark:text-red-400 mb-1">Must Avoid:</p>
                       <ul className="list-disc list-inside text-xs text-gray-600 dark:text-gray-400 space-y-0.5">
-                        {ledger.must_nots.map((item, i) => (
+                        {safeLedger.must_nots.map((item, i) => (
                           <li key={i}>{item}</li>
                         ))}
                       </ul>
@@ -156,20 +169,20 @@ export function LedgerSidebar({
               >
                 <h4 className="text-sm font-medium flex items-center">
                   <Hash className="mr-2 h-4 w-4" />
-                  Established Facts ({ledger.facts.length})
+                  Established Facts ({safeLedger.facts.length})
                 </h4>
                 {expandedSections.facts ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
               </button>
               {expandedSections.facts && (
                 <div className="pl-6 space-y-2">
-                  {ledger.facts.map((fact, i) => (
+                  {safeLedger.facts.map((fact, i) => (
                     <div key={i} className="flex items-start gap-2 group">
                       {editingFact === i ? (
                         <>
                           <Input
                             value={fact}
                             onChange={(e) => {
-                              const newFacts = [...ledger.facts]
+                              const newFacts = [...safeLedger.facts]
                               newFacts[i] = e.target.value
                               onUpdate?.({ facts: newFacts })
                             }}
@@ -250,14 +263,14 @@ export function LedgerSidebar({
               >
                 <h4 className="text-sm font-medium flex items-center">
                   <Hash className="mr-2 h-4 w-4" />
-                  Glossary ({Object.keys(ledger.glossary).length})
+                  Glossary ({Object.keys(safeLedger.glossary).length})
                 </h4>
                 {expandedSections.glossary ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
               </button>
               {expandedSections.glossary && (
                 <div className="pl-6 space-y-1">
-                  {Object.entries(ledger.glossary).length > 0 ? (
-                    Object.entries(ledger.glossary).map(([term, definition]) => (
+                  {Object.entries(safeLedger.glossary).length > 0 ? (
+                    Object.entries(safeLedger.glossary).map(([term, definition]) => (
                       <div key={term} className="text-xs">
                         <span className="font-medium">{term}:</span>{' '}
                         <span className="text-gray-600 dark:text-gray-400">{definition}</span>
@@ -284,8 +297,8 @@ export function LedgerSidebar({
               </button>
               {expandedSections.recaps && (
                 <div className="pl-6 space-y-2">
-                  {Object.entries(ledger.recaps).length > 0 ? (
-                    Object.entries(ledger.recaps)
+                  {Object.entries(safeLedger.recaps).length > 0 ? (
+                    Object.entries(safeLedger.recaps)
                       .sort(([a], [b]) => parseInt(a) - parseInt(b))
                       .filter(([ch]) => parseInt(ch) < currentChapter)
                       .map(([chapter, recap]) => (

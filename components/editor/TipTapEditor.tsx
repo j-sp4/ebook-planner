@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
@@ -39,10 +40,32 @@ export function TipTapEditor({
     ],
     content,
     editable,
+    immediatelyRender: false,
     onUpdate: ({ editor }) => {
       onChange(editor.getHTML())
     },
   })
+
+  // Update editor content when prop changes
+  useEffect(() => {
+    if (editor && content) {
+      // Check if the content has actually changed to avoid unnecessary updates
+      const currentHTML = editor.getHTML()
+      if (currentHTML !== content) {
+        // Use clearContent and insertContent for better streaming updates
+        editor.commands.setContent(content, false)
+        
+        // Scroll to the bottom to show new content
+        setTimeout(() => {
+          const editorElement = editor.view.dom
+          const scrollContainer = editorElement.closest('.overflow-y-auto')
+          if (scrollContainer) {
+            scrollContainer.scrollTop = scrollContainer.scrollHeight
+          }
+        }, 50)
+      }
+    }
+  }, [content, editor])
 
   if (!editor) {
     return null
@@ -176,19 +199,21 @@ export function TipTapEditor({
         </div>
       )}
       
-      <EditorContent 
-        editor={editor} 
-        className={cn(
-          "prose prose-lg dark:prose-invert max-w-none p-6",
-          "focus:outline-none",
-          "min-h-[400px]",
-          "[&_.is-editor-empty:first-child::before]:text-gray-400",
-          "[&_.is-editor-empty:first-child::before]:content-[attr(data-placeholder)]",
-          "[&_.is-editor-empty:first-child::before]:float-left",
-          "[&_.is-editor-empty:first-child::before]:h-0",
-          "[&_.is-editor-empty:first-child::before]:pointer-events-none"
-        )}
-      />
+      <div className="overflow-y-auto max-h-[calc(100vh-20rem)] scroll-smooth">
+        <EditorContent 
+          editor={editor} 
+          className={cn(
+            "prose prose-lg dark:prose-invert max-w-none p-6",
+            "focus:outline-none",
+            "min-h-[400px]",
+            "[&_.is-editor-empty:first-child::before]:text-gray-400",
+            "[&_.is-editor-empty:first-child::before]:content-[attr(data-placeholder)]",
+            "[&_.is-editor-empty:first-child::before]:float-left",
+            "[&_.is-editor-empty:first-child::before]:h-0",
+            "[&_.is-editor-empty:first-child::before]:pointer-events-none"
+          )}
+        />
+      </div>
     </div>
   )
 }
